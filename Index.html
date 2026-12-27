@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkers vs Computer</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #1e272e;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .header { text-align: center; margin-bottom: 10px; }
+        .scoreboard {
+            display: flex;
+            gap: 30px;
+            font-size: 20px;
+            background: #2f3640;
+            padding: 10px 25px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        #status {
+            font-size: 22px;
+            font-weight: bold;
+            color: #fbc531;
+            margin-bottom: 10px;
+        }
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            width: 92vw;
+            max-width: 460px;
+            height: 92vw;
+            max-height: 460px;
+            border: 6px solid #353b48;
+            border-radius: 5px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.5);
+        }
+        .square {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+        }
+        .light { background-color: #f5f6fa; }
+        .dark { background-color: #718093; }
+        .highlight { background-color: #4cd137 !important; cursor: pointer; }
+        .piece {
+            width: 76%;
+            height: 76%;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            transition: transform 0.2s;
+        }
+        .red { background-color: #e84118; border: 3px solid #c23616; }
+        .black { background-color: #2f3640; border: 3px solid #192a56; }
+        .selected { outline: 4px solid #fbc531; transform: scale(1.1); }
+        button {
+            margin-top: 15px;
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #00a8ff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover { background-color: #0097e6; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="scoreboard">
+            <div>🔴 You: <span id="redScore">0</span></div>
+            <div>⚫ AI: <span id="blackScore">0</span></div>
+        </div>
+        <div id="status">Your Turn (Red)</div>
+    </div>
+    <div id="board"></div>
+    <button onclick="resetGame()">Restart Game</button>
+    <script>
+        const boardElement = document.getElementById('board');
+        const statusElement = document.getElementById('status');
+        const redScoreEl = document.getElementById('redScore');
+        const blackScoreEl = document.getElementById('blackScore');
+
+        let turn = 'red';
+        let selectedPiece = null;
+        let validMoves = [];
+        let redScore = 0;
+        let blackScore = 0;
+        let board = [];
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            if (type === 'move') {
+                osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'capture') {
+                osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.2);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.2);
+            }
+        }
+
+        function initBoard() {
+            board = [
+                [0, 'b', 0, 'b', 0, 'b', 0, 'b'],
+                ['b', 0, 'b', 0, 'b', 0, 'b', 0],
+                [0, 'b', 0, 'b', 0, 'b', 0, 'b'],
+,
+ ,
+                ['r', 0, 'r', 0, 'r', 0, 'r', 0],
+                [0, 'r', 0, 'r', 0, 'r', 0, 'r'],
+                ['r', 0, 'r', 0, 'r', 0, 'r', 0]
+            ];
+            turn = 'red';
+            selectedPiece = null;
+            validMoves = [];
+            redScore = 0;
+            blackScore = 0;
+            updateScore();
+            statusElement.innerText = "Your Turn (Red)";
+            drawBoard();
+        }
+
+        function updateScore() {
+            redScoreEl.innerText = redScore;
+            blackScoreEl.innerText = blackScore;
+        }
+
+        function drawBoard() {
+            boardElement.innerHTML = '';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const square = document.createElement('div');
+                    square.classList.add('square', (r + c) % 2 === 0 ? 'light' : 'dark');
+
+                    const move = validMoves.find(m => m.r === r && m.c === c);
+                    if (move && turn === 'red') {
+                        square.classList.add('highlight');
+                        square.onclick = () => makeMove(selectedPiece, move);
+                    }
+
+                    const pieceVal = board[r][c];
+                    if (pieceVal !== 0) {
+                        const piece = document.createElement('div');
+                        const isRed = pieceVal.toLowerCase() === 'r';
+                        piece.classList.add('piece', isRed ? 'red' : 'black');
+                        if (pieceVal === 'R' || pieceVal === 'B') piece.innerText = '👑';
+                        if (selectedPiece && selectedPiece.r === r && selectedPiece.c === c) {
+                            piece.classList.add('selected');
+                        }
+                        if (isRed && turn === 'red') {
+                            piece.onclick = (e) => {
+                                e.stopPropagation();
+                                selectPiece(r, c);
+                            };
+                        }
+                        square.appendChild(piece);
+                    }
+                    boardElement.appendChild(square);
+                }
+            }
+        }
+        function selectPiece(r, c) {
+            selectedPiece = { r, c };
+            validMoves = getValidMoves(r, c, board[r][c]);
+            drawBoard();
+        }
+
+        function getValidMoves(r, c, piece) {
+            let moves = [];
+            let dirs = [];
+            if (piece === 'r' || piece === 'R' || piece === 'B') dirs.push([-1, -1], [-1, 1]);
+            if (piece === 'b' || piece === 'R' || piece === 'B') dirs.push([1, -1], [1, 1]);
+
+            for (let [dr, dc] of dirs) {
+                let nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                    if (board[nr][nc] === 0) {
+                        moves.push({ r: nr, c: nc, jump: null });
+                    } else if (board[nr][nc].toLowerCase() !== piece.toLowerCase()) {
+                        let jr = nr + dr, jc = nc + dc;
+                        if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 && board[jr][jc] === 0) {
+                            moves.push({ r: jr, c: jc, jump: { r: nr, c: nc } });
+                        }
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function makeMove(from, move) {
+            let piece = board[from.r][from.c];
+            board[from.r][from.c] = 0;
+
+            if (piece === 'r' && move.r === 0) piece = 'R';
+            if (piece === 'b' && move.r === 7) piece = 'B';
+
+            board[move.r][move.c] = piece;
+
+            if (move.jump) {
+                board[move.jump.r][move.jump.c] = 0;
+                playSound('capture');
+                if (turn === 'red') redScore++;
+                else blackScore++;
+                updateScore();
+            } else {
+                playSound('move');
+            }
+
+            selectedPiece = null;
+            validMoves = [];
+
+            if (redScore === 12) {
+                statusElement.innerText = "🎉 You Win!";
+                drawBoard();
+                return;
+            }
+            if (blackScore === 12) {
+                statusElement.innerText = "🤖 Computer Wins!";
+                drawBoard();
+                return;
+            }
+
+            turn = turn === 'red' ? 'black' : 'red';
+            drawBoard();
+
+            if (turn === 'black') {
+                statusElement.innerText = "Computer is thinking...";
+                setTimeout(computerMove, 600);
+            } else {
+                statusElement.innerText = "Your Turn (Red)";
+            }
+        }
+
+        function computerMove() {
+            let allMoves = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] === 'b' || board[r][c] === 'B') {
+                        let moves = getValidMoves(r, c, board[r][c]);
+                        moves.forEach(m => allMoves.push({ from: { r, c }, move: m }));
+                    }
+                }
+            }
+
+            if (allMoves.length === 0) {
+                statusElement.innerText = "🎉 You Win! (AI has no moves)";
+                return;
+            }
+
+            let jumpMoves = allMoves.filter(m => m.move.jump !== null);
+            let chosen = jumpMoves.length > 0 
+                ? jumpMoves[Math.floor(Math.random() * jumpMoves.length)]
+                : allMoves[Math.floor(Math.random() * allMoves.length)];
+
+            makeMove(chosen.from, chosen.move);
+        }
+
+        function resetGame() {
+            initBoard();
+        }
+
+        initBoard();
+    </script>
+</body>
+</html>
